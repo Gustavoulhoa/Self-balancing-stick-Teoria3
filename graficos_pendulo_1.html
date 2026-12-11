@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gráficos do Pêndulo</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d232b; --muted: #687384; --line: #dfe3e9;
+    --grid: #eceff3; --ang: #2563eb; --ref: #e11d48; --giro: #0d9488; --vel: #b45309; --fg: #7c3aed;
+    --arm: rgba(22, 163, 74, 0.10); --btn: #eef1f5; --btn-ink: #1d232b; --accent: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151a; --panel: #1a1f26; --ink: #e6e9ee; --muted: #94a0b1; --line: #2c333d;
+      --grid: #242a33; --ang: #60a5fa; --ref: #fb7185; --giro: #2dd4bf; --vel: #fbbf24; --fg: #c4b5fd;
+      --arm: rgba(74, 222, 128, 0.12); --btn: #242a33; --btn-ink: #e6e9ee; --accent: #60a5fa;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+           padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  h1 { font-size: 16px; margin: 0 12px 0 0; }
+  button, select, input { font: inherit; color: var(--btn-ink); background: var(--btn);
+           border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #status { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; padding: 12px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .chart h2 { font-size: 13px; margin: 0 0 4px; display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline; }
+  .key { font-weight: 500; color: var(--muted); }
+  .key b { font-weight: 600; }
+  .sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  canvas { width: 100%; height: 170px; display: block; }
+  .charts { display: grid; gap: 12px; }
+  .side { display: grid; gap: 12px; align-content: start; }
+  .side h3 { font-size: 13px; margin: 0 0 8px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .row button { padding: 4px 8px; }
+  #cmd { width: 100%; margin-top: 8px; }
+  #log { height: 220px; overflow: auto; font: 12px/1.45 ui-monospace, Consolas, monospace;
+         color: var(--muted); white-space: pre-wrap; margin: 0; }
+  .stat { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+  .stat span:nth-child(odd) { color: var(--muted); }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .lqr { grid-column: 1 / -1; }
+  .lqr .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; margin: 8px 0; }
+  .lqr label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+  .lqr input { width: 100%; }
+  .lqr details { margin: 6px 0; color: var(--muted); font-size: 12px; }
+  .lqr .out { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px;
+              font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .lqr .out b { font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gráficos do Pêndulo</h1>
+  <button id="connect" class="primary">Conectar</button>
+  <label>Baud <select id="baud"><option>9600</option><option>57600</option><option>115200</option></select></label>
+  <label>Janela <select id="win"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="60">60 s</option></select></label>
+  <button id="pause">Congelar</button>
+  <button id="csv">Baixar CSV</button>
+  <button id="clear">Limpar</button>
+  <span id="status">Desconectado</span>
+</header>
+
+<main>
+  <section class="charts">
+    <div class="card chart">
+      <h2>Ângulo (graus)
+        <span class="key"><span class="sw" style="background:var(--ang)"></span>Ang <b id="vAng">–</b></span>
+        <span class="key"><span class="sw" style="background:var(--ref)"></span>Setpoint <b id="vRef">–</b></span>
+      </h2>
+      <canvas id="cAng"></canvas>
+    </div>
+    <div class="card chart">
+      <h2>Velocidade angular da haste (graus/s)
+        <span class="key"><span class="sw" style="background:var(--giro)"></span>Giro <b id="vGiro">–</b></span>
+      </h2>
+      <canvas id="cGiro"></canvas>
+    </div>
+    <div class="card chart">
+      <h2>Velocidade da roda (Hz de PFM)
+        <span class="key"><span class="sw" style="background:var(--vel)"></span>Comandada (Vel) <b id="vVel">–</b></span>
+        <span class="key"><span class="sw" style="background:var(--fg)"></span>Real (FG) <b id="vFG">–</b></span>
+        <span class="key"><span class="sw" style="background:var(--arm);height:10px"></span>faixa verde = controle armado</span>
+      </h2>
+      <canvas id="cVel"></canvas>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h3>Comandos</h3>
+      <div class="row">
+        <button data-c="s">s armar</button><button data-c="f">f pausar</button>
+        <button data-c="t">t teste</button><button data-c="v">v valores</button>
+        <button data-c="z">z zero</button><button data-c="[">[</button><button data-c="]">]</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button data-c="p+">p+</button><button data-c="p-">p-</button>
+        <button data-c="i+">i+</button><button data-c="i-">i-</button>
+        <button data-c="d+">d+</button><button data-c="d-">d-</button>
+        <button data-c="w+">w+</button><button data-c="w-">w-</button>
+        <button data-c="a+">a+</button><button data-c="a-">a-</button>
+        <button data-c="g">g</button><button data-c="x">x</button>
+      </div>
+      <input id="cmd" placeholder="Digite um comando (ex.: p2000) e Enter">
+    </div>
+    <div class="card">
+      <h3>Análise (últimos 5 s com controle armado)</h3>
+      <div class="stat">
+        <span>Oscilação</span><span id="aPer">–</span>
+        <span>Amplitude</span><span id="aAmp">–</span>
+        <span>Tendência</span><span id="aTrend">–</span>
+        <span>Taxa recebida</span><span id="aRate">–</span>
+      </div>
+      <p class="hint">"Crescendo" significa que cada vai e volta é maior que o anterior.</p>
+    </div>
+    <div class="card">
+      <h3>Mensagens da placa</h3>
+      <pre id="log"></pre>
+    </div>
+  </aside>
+  <section class="card lqr">
+    <h3 style="font-size:13px;margin:0">Calculadora LQR</h3>
+    <p class="hint" style="margin-top:4px">Meça a haste completa (com motor, roda, placa e sensor) e calcule os ganhos pelo modelo.
+      A massa e o centro de massa entram como estimativa de distribuição; valores medidos com cuidado dão ganhos melhores.</p>
+    <div class="grid">
+      <label>Massa total da parte que balança (g)<input id="lm" type="number" value="300" step="1"></label>
+      <label>Altura do centro de massa acima do apoio (cm)<input id="lh" type="number" value="11" step="0.1"></label>
+      <label>Massa da roda com parafusos (g)<input id="lmw" type="number" value="60" step="1"></label>
+      <label>Raio da roda até os parafusos (cm)<input id="lr" type="number" value="6" step="0.1"></label>
+      <label>Limite de aceleração accMax (Hz/s)<input id="lu" type="number" value="10000" step="500"></label>
+    </div>
+    <details><summary>Pesos do LQR (avançado)</summary>
+      <div class="grid">
+        <label>Erro de ângulo tolerado (graus)<input id="lth" type="number" value="2" step="0.1"></label>
+        <label>Velocidade da haste tolerada (graus/s)<input id="lthd" type="number" value="30" step="1"></label>
+        <label>Velocidade da roda tolerada (Hz)<input id="lw" type="number" value="6000" step="100"></label>
+      </div>
+      Valores menores = o LQR se esforça mais para segurar aquela grandeza. O limite de aceleração entra como o "custo" do motor.
+    </details>
+    <div class="row">
+      <button id="lcalc" class="primary">Calcular</button>
+      <button id="lsend">Enviar Kp, Kd, Kw à placa</button>
+    </div>
+    <div class="out" id="lout"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const data = [];               // {t, ang, ref, giro, vel, fg, arm}
+  let refNow = 0;                // setpoint atual (vem das linhas "# ... trim=")
+  const MAX_ROWS = 60 * 60 * 25; // ~1 h a 20 Hz
+  let port = null, reader = null, writer = null, paused = false, t0 = null;
+
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+  function log(msg) {
+    const el = $('log');
+    el.textContent += msg + '\n';
+    if (el.textContent.length > 20000) el.textContent = el.textContent.slice(-15000);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // ---------- serial ----------
+  $('connect').onclick = async () => {
+    if (port) { await disconnect(); return; }
+    if (!('serial' in navigator)) {
+      alert('Este navegador não tem Web Serial. Abra esta página no Google Chrome ou no Microsoft Edge.');
+      return;
+    }
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: Number($('baud').value) });
+    } catch (e) {
+      port = null;
+      log('Não conectou: ' + e.message + ' (feche o Monitor Serial da IDE se ele estiver aberto)');
+      return;
+    }
+    $('connect').textContent = 'Desconectar';
+    $('status').textContent = 'Conectado';
+    writer = port.writable.getWriter();
+    readLoop();
+  };
+
+  async function disconnect() {
+    try { if (reader) await reader.cancel(); } catch (e) {}
+    try { if (writer) writer.releaseLock(); } catch (e) {}
+    try { await port.close(); } catch (e) {}
+    port = null; reader = null; writer = null;
+    $('connect').textContent = 'Conectar';
+    $('status').textContent = 'Desconectado';
+  }
+
+  async function readLoop() {
+    const decoder = new TextDecoder();
+    let buf = '';
+    reader = port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          handleLine(buf.slice(0, i).replace(/\r$/, ''));
+          buf = buf.slice(i + 1);
+        }
+        if (buf.length > 500) buf = '';
+      }
+    } catch (e) {
+      log('Conexão perdida: ' + e.message);
+    } finally {
+      try { reader.releaseLock(); } catch (e) {}
+    }
+  }
+
+  function handleLine(line) {
+    if (!line) return;
+    if (!line.startsWith('Ang:')) {
+      const m = line.match(/trim=(-?[\d.]+)/);
+      if (m) refNow = parseFloat(m[1]);
+      log(line); return;
+    }
+    const row = {};
+    for (const part of line.split(',')) {
+      const [k, v] = part.split(':');
+      row[k] = parseFloat(v);
+    }
+    if (!isFinite(row.Ang)) return;
+    // A placa imprime uma linha a cada 60 ms, mas o USB entrega em lotes:
+    // espaca as amostras em 60 ms e so ressincroniza se o relogio divergir.
+    const now = performance.now() / 1000;
+    if (t0 === null) t0 = now;
+    const real = now - t0;
+    const prev = data.length ? data[data.length - 1].t : null;
+    let t = prev === null ? real : prev + 0.06;      // placa imprime a cada 60 ms
+    if (t < real - 0.3) t = real;                                   // atrasou (pausa): pula para o real
+    else if (t > real + 0.3) t = Math.max(real, prev + 0.005);      // adiantou: segura, sem voltar no tempo
+    if (isFinite(row.Ref)) refNow = row.Ref;
+    data.push({ t, ang: row.Ang, ref: refNow, giro: row.Giro ?? 0,
+                vel: row.Vel ?? 0, fg: isFinite(row.FG) ? row.FG : 0, arm: row.Arm ? row.Arm : 0 });
+    if (data.length > MAX_ROWS) data.splice(0, data.length - MAX_ROWS);
+  }
+
+  async function send(cmd) {
+    if (!writer) { log('Conecte primeiro.'); return; }
+    await writer.write(new TextEncoder().encode(cmd + '\n'));
+    log('> ' + cmd);
+  }
+
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => send(b.dataset.c));
+  $('cmd').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.value.trim()) { send(e.target.value.trim()); e.target.value = ''; }
+  });
+
+  $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Continuar' : 'Congelar'; };
+  $('clear').onclick = () => { data.length = 0; t0 = null; };
+  $('csv').onclick = () => {
+    if (!data.length) { log('Ainda não há dados.'); return; }
+    const lines = ['tempo_s,ang_graus,setpoint_graus,giro_graus_s,vel_roda_hz,fg_real_hz,armado'];
+    for (const d of data) lines.push([d.t.toFixed(3), d.ang, d.ref, d.giro, d.vel, d.fg, d.arm].join(','));
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'pendulo_' + stamp + '.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  // ---------- desenho ----------
+  function setupCanvas(c) {
+    const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
+      c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w: r.width, h: r.height };
+  }
+
+  function niceStep(range) {
+    const raw = range / 4, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / p;
+    return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p;
+  }
+
+  function drawChart(id, rows, series, minSpan) {
+    const { ctx, w, h } = setupCanvas($(id));
+    const L = 52, R = 8, T = 6, B = 20;
+    ctx.clearRect(0, 0, w, h);
+    const win = Number($('win').value);
+    const tEnd = rows.length ? rows[rows.length - 1].t : win;
+    const tStart = tEnd - win;
+
+    let lo = Infinity, hi = -Infinity;
+    for (const d of rows) for (const s of series) { const v = d[s.key]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (!isFinite(lo)) { lo = -minSpan / 2; hi = minSpan / 2; }
+    if (hi - lo < minSpan) { const m = (hi + lo) / 2; lo = m - minSpan / 2; hi = m + minSpan / 2; }
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+
+    const X = (t) => L + (t - tStart) / win * (w - L - R);
+    const Y = (v) => T + (hi - v) / (hi - lo) * (h - T - B);
+
+    // faixa armado
+    ctx.fillStyle = css('--arm');
+    let s0 = null;
+    for (let i = 0; i < rows.length; i++) {
+      const d = rows[i];
+      if (d.arm && s0 === null) s0 = d.t;
+      if ((!d.arm || i === rows.length - 1) && s0 !== null) {
+        ctx.fillRect(X(s0), T, X(d.t) - X(s0), h - T - B); s0 = null;
+      }
+    }
+
+    // grade e eixos
+    ctx.strokeStyle = css('--grid'); ctx.fillStyle = css('--muted');
+    ctx.font = '11px system-ui, sans-serif'; ctx.lineWidth = 1;
+    const st = niceStep(hi - lo);
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let v = Math.ceil(lo / st) * st; v <= hi; v += st) {
+      const y = Math.round(Y(v)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke();
+      ctx.fillText(Math.abs(v) < 1e-9 ? '0' : +v.toPrecision(4), L - 6, y);
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    const tst = niceStep(win);
+    for (let t = Math.ceil(tStart / tst) * tst; t <= tEnd; t += tst) {
+      if (t < 0) continue;
+      const x = Math.round(X(t)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke();
+      ctx.fillText(t.toFixed(tst < 1 ? 1 : 0) + ' s', x, h - 5);
+    }
+    if (lo < 0 && hi > 0) {
+      ctx.strokeStyle = css('--line'); ctx.lineWidth = 1.5;
+      const y = Math.round(Y(0)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke();
+    }
+
+    // curvas
+    for (const s of series) {
+      ctx.strokeStyle = css(s.color); ctx.lineWidth = s.width || 2;
+      ctx.setLineDash(s.dash || []);
+      ctx.beginPath();
+      rows.forEach((d, i) => { const x = X(d.t), y = Y(d[s.key]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  // ---------- analise ----------
+  function analyze(rows) {
+    const now = rows.length ? rows[rows.length - 1].t : 0;
+    const recent = rows.filter(d => d.t > now - 5);
+    const ra = rows.filter(d => d.t > now - 2);
+    $('aRate').textContent = ra.length > 1 ? (ra.length / (ra[ra.length - 1].t - ra[0].t)).toFixed(1) + ' linhas/s' : '–';
+    const armed = recent.filter(d => d.arm);
+    if (armed.length < 20) { $('aPer').textContent = 'sem controle armado'; $('aAmp').textContent = '–'; $('aTrend').textContent = '–'; return; }
+    const e = armed.map(d => ({ t: d.t, v: d.ang - d.ref }));
+    const cross = [];
+    for (let i = 1; i < e.length; i++) {
+      if ((e[i - 1].v < 0) !== (e[i].v < 0)) {
+        const a = e[i - 1], b = e[i];
+        cross.push(a.t + (0 - a.v) * (b.t - a.t) / (b.v - a.v));
+      }
+    }
+    // picos entre cruzamentos
+    const peaks = [];
+    for (let k = 1; k < cross.length; k++) {
+      const seg = e.filter(p => p.t >= cross[k - 1] && p.t <= cross[k]);
+      if (seg.length) peaks.push(Math.max(...seg.map(p => Math.abs(p.v))));
+    }
+    if (cross.length >= 3) {
+      const per = 2 * (cross[cross.length - 1] - cross[0]) / (cross.length - 1);
+      $('aPer').textContent = per.toFixed(2) + ' s por ciclo (' + (1 / per).toFixed(1) + ' por segundo)';
+    } else $('aPer').textContent = 'sem oscilação clara';
+    const amp = Math.max(...e.map(p => Math.abs(p.v)));
+    $('aAmp').textContent = '± ' + amp.toFixed(2) + ' graus';
+    if (peaks.length >= 3) {
+      const first = peaks.slice(0, Math.ceil(peaks.length / 2)), last = peaks.slice(Math.floor(peaks.length / 2));
+      const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+      const r = avg(last) / avg(first);
+      $('aTrend').textContent = r > 1.25 ? 'crescendo (instável)' : r < 0.8 ? 'diminuindo (amortecendo)' : 'constante';
+    } else $('aTrend').textContent = '–';
+  }
+
+
+  // ---------- calculadora LQR ----------
+  // Modelo (unidades do codigo): x = [theta (graus), theta' (graus/s), vel roda (Hz de PFM)], u = acel. da roda (Hz/s)
+  //   theta'' = a*theta + b*u ;  vel' = u
+  //   a = m g h / Jp ;  b = (Jw/Jp) * (rad/s por Hz) * (graus por rad)
+  //   Jp ~ 1,1 m h^2 (haste com massa distribuida) ; Jw ~ 0,9 mw r^2 (massa no aro)
+  // Discretiza a 100 Hz (igual ao laco do codigo) e resolve a equacao de Riccati discreta.
+  const HZ2RAD = 2 * Math.PI / 60 / 6.6667;
+  const mm = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
+  const madd = (A, B) => A.map((r, i) => r.map((v, j) => v + B[i][j]));
+  const msub = (A, B) => A.map((r, i) => r.map((v, j) => v - B[i][j]));
+  const tr = (A) => A[0].map((_, j) => A.map(r => r[j]));
+  const msc = (A, c) => A.map(r => r.map(v => v * c));
+  function expm(M) {                       // serie de Taylor (dt pequeno)
+    const n = M.length; let E = M.map((r, i) => r.map((_, j) => +(i === j))); let T = E;
+    for (let k = 1; k < 20; k++) { T = msc(mm(T, M), 1 / k); E = madd(E, T); }
+    return E;
+  }
+  function lqr(a, b, dt, Q, R) {
+    const A = [[0, 1, 0], [a, 0, 0], [0, 0, 0]], B = [[0], [b], [1]];
+    const M = [[0, 1, 0, 0], [a, 0, 0, b], [0, 0, 0, 1], [0, 0, 0, 0]];
+    const E = expm(msc(M, dt));
+    const Ad = E.slice(0, 3).map(r => r.slice(0, 3)), Bd = E.slice(0, 3).map(r => [r[3]]);
+    let P = Q.map(r => r.slice());
+    for (let it = 0; it < 300000; it++) {
+      const BtP = mm(tr(Bd), P);
+      const s = R + mm(BtP, Bd)[0][0];
+      const K = msc(mm(BtP, Ad), 1 / s);                 // 1x3
+      let Pn = madd(Q, msub(mm(mm(tr(Ad), P), Ad), mm(tr(mm(BtP, Ad)), K)));
+      Pn = Pn.map((r, i) => r.map((x, j) => (x + Pn[j][i]) / 2));   // mantem P simetrica (estabilidade numerica)
+      if (!Pn.every(r => r.every(Number.isFinite))) break;
+      let d = 0, m = 0;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { d = Math.max(d, Math.abs(Pn[i][j] - P[i][j])); m = Math.max(m, Math.abs(Pn[i][j])); }
+      P = Pn;
+      if (d <= 1e-12 * m) break;
+    }
+    const BtP = mm(tr(Bd), P);
+    const K = msc(mm(BtP, Ad), 1 / (R + mm(BtP, Bd)[0][0]))[0];
+    return { K1: K[0], K2: K[1], K3: -K[2] };          // formato do codigo: acc = -(K1 e + K2 giro - K3 vel)
+  }
+  let lastGains = null;
+  function calcLqr() {
+    const v = (id) => parseFloat($(id).value);
+    const m = v('lm') / 1000, h = v('lh') / 100, mw = v('lmw') / 1000, r = v('lr') / 100;
+    if (!(m > 0 && h > 0 && mw > 0 && r > 0)) { $('lout').textContent = 'Preencha as medidas com valores positivos.'; return; }
+    const Jp = 1.1 * m * h * h, Jw = 0.9 * mw * r * r;
+    const a = m * 9.81 * h / Jp, b = Jw / Jp * HZ2RAD * 180 / Math.PI;
+    const Q = [[1 / v('lth') ** 2, 0, 0], [0, 1 / v('lthd') ** 2, 0], [0, 0, 1 / v('lw') ** 2]];
+    const g = lqr(a, b, 0.01, Q, 1 / v('lu') ** 2);
+    lastGains = g;
+    const kmin = a / b;
+    $('lout').innerHTML =
+      `<span>Gravidade efetiva a = <b>${a.toFixed(1)}</b> 1/s²</span>` +
+      `<span>Efeito da roda b = <b>${b.toFixed(4)}</b></span>` +
+      `<span>Kp mínimo para não cair = <b>${kmin.toFixed(0)}</b></span>` +
+      `<span>Kp = <b>${g.K1.toFixed(0)}</b></span>` +
+      `<span>Kd = <b>${g.K2.toFixed(0)}</b></span>` +
+      `<span>Kw = <b>${g.K3.toFixed(2)}</b></span>` +
+      `<span>Inclinação que satura a roda ≈ <b>${(v('lu') / g.K1).toFixed(2)}</b> graus</span>`;
+  }
+  $('lcalc').onclick = calcLqr;
+  $('lsend').onclick = async () => {
+    if (!lastGains) calcLqr();
+    if (!lastGains) return;
+    const g = lastGains;
+    for (const c of ['p' + g.K1.toFixed(0), 'd' + g.K2.toFixed(0), 'w' + g.K3.toFixed(2)]) {
+      await send(c); await new Promise(r => setTimeout(r, 250));
+    }
+  };
+  window.__lqr = lqr;
+
+  // ---------- loop de tela ----------
+  let frozen = [];
+  function frame() {
+    const win = Number($('win').value);
+    if (!paused) {
+      const tEnd = data.length ? data[data.length - 1].t : 0;
+      frozen = data.filter(d => d.t >= tEnd - win - 0.5);
+      const d = data[data.length - 1];
+      if (d) {
+        $('vAng').textContent = d.ang.toFixed(2); $('vRef').textContent = d.ref.toFixed(2);
+        $('vGiro').textContent = d.giro.toFixed(0); $('vVel').textContent = d.vel.toFixed(0);
+        $('vFG').textContent = d.fg.toFixed(0);
+      }
+      analyze(data.slice(-200));
+    }
+    drawChart('cAng', frozen, [{ key: 'ref', color: '--ref', width: 1.5, dash: [6, 4] }, { key: 'ang', color: '--ang' }], 2);
+    drawChart('cGiro', frozen, [{ key: 'giro', color: '--giro' }], 20);
+    drawChart('cVel', frozen, [{ key: 'fg', color: '--fg', width: 1.5 }, { key: 'vel', color: '--vel' }], 400);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  log('Abra no Chrome ou Edge, feche o Monitor Serial da IDE e clique em Conectar.');
+})();
+</script>
+</body>
+</html>
